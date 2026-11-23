@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+Keep recommendation generation in a browser-safe library that posts to the configured API endpoint and provides a deterministic local fallback, so the planner remains useful without a connected service.
