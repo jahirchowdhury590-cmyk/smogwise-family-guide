@@ -12,6 +12,7 @@ import {
   HeartPulse,
   House,
   Leaf,
+  LoaderCircle,
   MapPin,
   ShieldCheck,
   Sparkles,
@@ -36,6 +37,7 @@ import {
   AQI_DETAILS,
   AQI_LEVELS,
   createFallbackPlan,
+  createOfflineResponse,
   getRecommendationPlan,
   type AirProfile,
   type AqiLevel,
@@ -43,9 +45,10 @@ import {
   type RecommendationPlan,
   type RecommendationSection,
   type SensitiveMember,
+  type LiveAirQualityResponse,
 } from "@/lib/air-quality";
 
-const CITIES = ["New Delhi", "Kolkata", "Mumbai", "Bengaluru"];
+const CITIES = ["Kolkata", "New Delhi", "Bardhaman", "Mumbai", "Bengaluru"];
 
 const DEFAULT_PROFILE: AirProfile = {
   city: "New Delhi",
@@ -115,10 +118,12 @@ export const Route = createFileRoute("/")({
 function Index() {
   const [profile, setProfile] = useState<AirProfile>(DEFAULT_PROFILE);
   const [plan, setPlan] = useState<RecommendationPlan>(() => createFallbackPlan(DEFAULT_PROFILE));
+  const [apiResponse, setApiResponse] = useState<LiveAirQualityResponse>(() =>
+    createOfflineResponse(DEFAULT_PROFILE),
+  );
   const [activeSection, setActiveSection] = useState<RecommendationSection>("indoor");
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
   const [isGenerating, setIsGenerating] = useState(false);
-  const [planSource, setPlanSource] = useState<"demo" | "api">("demo");
   const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "error">("idle");
 
   const allActions = useMemo(
@@ -127,8 +132,12 @@ function Index() {
   );
   const doneCount = allActions.filter((action) => completed[action.id]).length;
   const progress = allActions.length ? (doneCount / allActions.length) * 100 : 0;
-  const aqiDetails = AQI_DETAILS[profile.aqiLevel];
-  const ringOffset = CIRCUMFERENCE * (1 - METER_PROGRESS[profile.aqiLevel]);
+  const responseAqiLevel =
+    AQI_LEVELS.find((level) => level.label.toLowerCase() === apiResponse.aqiSeverity.toLowerCase())
+      ?.id ?? profile.aqiLevel;
+  const ringOffset = CIRCUMFERENCE * (1 - METER_PROGRESS[responseAqiLevel]);
+  const adviceSource =
+    apiResponse.source === "gemini-2.5-flash" ? "Gemini AI" : "Offline engine";
 
   const updateProfile = (updates: Partial<AirProfile>) => {
     setProfile((current) => ({ ...current, ...updates }));
@@ -167,19 +176,19 @@ function Index() {
 
   const generatePlan = async () => {
     setIsGenerating(true);
-    const result = await getRecommendationPlan({
-      ...profile,
-      city: profile.city.trim() || "Your city",
-    });
-    setPlan(result.plan);
-    setPlanSource(result.source);
-    setCompleted({});
-    setIsGenerating(false);
+    try {
+      const result = await getRecommendationPlan(profile);
+      setPlan(result.plan);
+      setApiResponse(result.response);
+      setCompleted({});
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const sharePlan = async () => {
     setShareStatus("idle");
-    const text = formatPlan(profile.city, plan);
+    const text = formatPlan(apiResponse.city, plan);
     try {
       if (typeof navigator.share === "function") {
         await navigator.share({ title: "My SmogShield air plan", text });
@@ -198,7 +207,7 @@ function Index() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-background text-foreground">
+    <div className="relative min-h-screen overflow-hidden bg-background text-foreground" aria-busy={isGenerating}>
       <div className="air-grid" aria-hidden="true" />
       <div className="relative mx-auto max-w-[1480px] px-4 pb-12 sm:px-6 lg:px-9">
         <header className="flex min-h-[78px] items-center justify-between gap-4 border-b border-border/80 py-4">
@@ -388,7 +397,7 @@ function Index() {
               className="h-12 w-full justify-center gap-2 rounded-md font-semibold"
             >
               <Sparkles className="size-4" aria-hidden="true" />
-              {isGenerating ? "Building your plan…" : "Build my air plan"}
+                  {isGenerating ? "Fetching live AQI…" : "Build my air plan"}
             </Button>
             <p className="-mt-3 text-center text-[11px] text-muted-foreground">
               Tailored to your household and daily routine
@@ -396,14 +405,20 @@ function Index() {
           </aside>
 
           <div className="min-w-0 space-y-6">
+            {isGenerating ? (
+              <div
+                className="flex min-h-12 items-center gap-3 border-y border-primary/25 bg-primary/5 px-4 py-3 text-sm text-foreground"
+                role="status"
+                aria-live="polite"
+              >
+                <LoaderCircle className="size-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+                <span>Waking up air quality engine &amp; fetching live AQI...</span>
+              </div>
+            ) : null}
             <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_270px] xl:items-center">
               <div className="py-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="eyebrow">PERSONAL AIR PLAN</span>
-                  <span className="source-pill">
-                    <span className="status-dot" aria-hidden="true" />
-                    {planSource === "api" ? "Connected plan" : "Ready now"}
-                  </span>
                 </div>
                 <h1 className="mt-4 max-w-2xl font-display text-3xl font-semibold leading-tight sm:text-4xl">
                   Make room for a <span className="text-primary">breath of better.</span>
@@ -418,33 +433,64 @@ function Index() {
                 </div>
               </div>
 
-              <div className="glass-panel flex min-h-[182px] items-center justify-between gap-4 p-5 sm:p-6 xl:min-h-[194px]">
-                <div className="min-w-0">
-                  <p className="eyebrow">SELECTED AQI BAND</p>
-                  <p className={`mt-3 font-display text-2xl font-semibold ${`text-aqi-${profile.aqiLevel}`}`}>
-                    {aqiDetails.label}
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">{aqiDetails.range}</p>
-                  <p className="mt-4 text-[11px] leading-5 text-muted-foreground">
-                    Follow your local AQI advisory for live readings.
-                  </p>
-                </div>
-                <div className="air-meter shrink-0" data-level={profile.aqiLevel}>
-                  <svg viewBox="0 0 112 112" role="img" aria-label={`${aqiDetails.label} AQI severity band`}>
-                    <circle className="air-meter-track" cx="56" cy="56" r="45" />
-                    <circle
-                      className="air-meter-progress"
-                      cx="56"
-                      cy="56"
-                      r="45"
-                      strokeDasharray={CIRCUMFERENCE}
-                      strokeDashoffset={ringOffset}
-                    />
-                  </svg>
-                  <div className="air-meter-center">
-                    <CloudFog className="size-5" aria-hidden="true" />
-                    <span>SEVERITY</span>
+              <div className="glass-panel flex min-h-[230px] flex-col justify-between gap-4 p-5 sm:p-6 xl:min-h-[250px]">
+                <div className="flex min-w-0 items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="eyebrow">AIR QUALITY</p>
+                    <p className="mt-2 break-words font-display text-lg font-semibold leading-tight">
+                      {apiResponse.city}
+                    </p>
+                    <p className={`mt-1 text-sm font-semibold text-aqi-${responseAqiLevel}`}>
+                      {apiResponse.aqiSeverity}
+                    </p>
                   </div>
+                  <div className="air-meter shrink-0" data-level={responseAqiLevel}>
+                    <svg viewBox="0 0 112 112" role="img" aria-label={`${apiResponse.aqiSeverity} AQI severity`}>
+                      <circle className="air-meter-track" cx="56" cy="56" r="45" />
+                      <circle
+                        className="air-meter-progress"
+                        cx="56"
+                        cy="56"
+                        r="45"
+                        strokeDasharray={CIRCUMFERENCE}
+                        strokeDashoffset={ringOffset}
+                      />
+                    </svg>
+                    <div className="air-meter-center">
+                      <CloudFog className="size-5" aria-hidden="true" />
+                      <span>SEVERITY</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+                  <dl className="grid min-w-0 flex-1 grid-cols-3 gap-2">
+                    <div className="min-w-0">
+                      <dt className="text-[10px] font-semibold uppercase text-muted-foreground">US AQI</dt>
+                      <dd className="mt-1 break-words font-display text-base font-semibold sm:text-lg">
+                        {apiResponse.airQuality.usAqi ?? "—"}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[10px] font-semibold uppercase text-muted-foreground">PM2.5</dt>
+                      <dd className="mt-1 break-words font-display text-base font-semibold sm:text-lg">
+                        {apiResponse.airQuality.pm25 ?? "—"}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[10px] font-semibold uppercase text-muted-foreground">PM10</dt>
+                      <dd className="mt-1 break-words font-display text-base font-semibold sm:text-lg">
+                        {apiResponse.airQuality.pm10 ?? "—"}
+                      </dd>
+                    </div>
+                  </dl>
+                  <span className="source-pill">
+                    {apiResponse.source === "gemini-2.5-flash" ? (
+                      <Sparkles className="size-3" aria-hidden="true" />
+                    ) : (
+                      <Activity className="size-3" aria-hidden="true" />
+                    )}
+                    {adviceSource}
+                  </span>
                 </div>
               </div>
             </section>
@@ -453,10 +499,14 @@ function Index() {
               <div className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="eyebrow">YOUR NEXT SMALL STEPS</p>
+                  <p className="eyebrow">YOUR NEXT SMALL STEPS</p>
                     <span className="source-pill">
-                      {planSource === "api" ? <Activity className="size-3" /> : <Sparkles className="size-3" />}
-                      {planSource === "api" ? "Personalized" : "Smart demo"}
+                      {apiResponse.source === "gemini-2.5-flash" ? (
+                        <Sparkles className="size-3" aria-hidden="true" />
+                      ) : (
+                        <Activity className="size-3" aria-hidden="true" />
+                      )}
+                      {adviceSource}
                     </span>
                   </div>
                   <h2 id="plan-heading" className="mt-2 font-display text-xl font-semibold sm:text-2xl">

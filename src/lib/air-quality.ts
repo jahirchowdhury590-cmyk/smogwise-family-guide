@@ -42,6 +42,35 @@ export type RecommendationPlan = {
   alternatives: RecommendationAction[];
 };
 
+export type AirQualityMetric = number | string | null;
+
+export type LiveAirQualityResponse = {
+  city: string;
+  aqiSeverity: string;
+  airQuality: {
+    usAqi: AirQualityMetric;
+    pm25: AirQualityMetric;
+    pm10: AirQualityMetric;
+  };
+  indoorHacks: string[];
+  lowEmissionRoutine: string[];
+  sustainableAlternatives: { swap: string; impact: string }[];
+  source: string;
+};
+
+export type RecommendationRequestPayload = {
+  city: string;
+  aqiLevel: string;
+  lifestyle: {
+    sensitiveGroup: string;
+    commute: CommuteDuration;
+  };
+};
+
+export const RECOMMENDATION_API_URL =
+  "https://urban-air-quality-backend.onrender.com/api/recommendations";
+export const RECOMMENDATION_TIMEOUT_MS = 55_000;
+
 export function getAqiLevelForValue(value: number): AqiLevel {
   if (value <= 50) return "good";
   if (value <= 100) return "moderate";
@@ -141,31 +170,90 @@ export function createFallbackPlan(profile: AirProfile): RecommendationPlan {
   };
 }
 
+export function createRecommendationRequest(profile: AirProfile): RecommendationRequestPayload {
+  const sensitiveGroup = profile.lifestyle.sensitiveMembers
+    .filter((member) => member !== "None")
+    .join(", ");
+
+  return {
+    city: profile.city.trim() || "Your city",
+    aqiLevel: AQI_DETAILS[profile.aqiLevel].label,
+    lifestyle: {
+      sensitiveGroup: sensitiveGroup || "None",
+      commute: profile.lifestyle.dailyOutdoorCommute,
+    },
+  };
+}
+
+export function createOfflineResponse(profile: AirProfile): LiveAirQualityResponse {
+  const plan = createFallbackPlan(profile);
+  return {
+    city: profile.city.trim() || "Your city",
+    aqiSeverity: AQI_DETAILS[profile.aqiLevel].label,
+    airQuality: { usAqi: null, pm25: null, pm10: null },
+    indoorHacks: plan.indoor.map(({ title, detail }) => `${title}: ${detail}`),
+    lowEmissionRoutine: plan.routine.map(({ title, detail }) => `${title}: ${detail}`),
+    sustainableAlternatives: plan.alternatives.map(({ title, detail, impact }) => ({
+      swap: `${title}: ${detail}`,
+      impact,
+    })),
+    source: "offline engine",
+  };
+}
+
+function createPlanFromResponse(response: LiveAirQualityResponse): RecommendationPlan {
+  return {
+    summary: `${response.aqiSeverity} air recommendations for ${response.city}.`,
+    indoor: response.indoorHacks.map((title, index) => ({
+      id: `indoor-hack-${index + 1}`,
+      title,
+      detail: "",
+      impact: "",
+    })),
+    routine: response.lowEmissionRoutine.map((title, index) => ({
+      id: `routine-step-${index + 1}`,
+      title,
+      detail: "",
+      impact: "",
+    })),
+    alternatives: response.sustainableAlternatives.map(({ swap, impact }, index) => ({
+      id: `sustainable-swap-${index + 1}`,
+      title: swap,
+      detail: "",
+      impact,
+    })),
+  };
+}
+
 export async function getRecommendationPlan(
   profile: AirProfile,
-): Promise<{ plan: RecommendationPlan; source: "demo" | "api" }> {
+): Promise<{ plan: RecommendationPlan; source: "demo" | "api"; response: LiveAirQualityResponse }> {
   const fallback = createFallbackPlan(profile);
-  const endpoint = import.meta.env["VITE_API_URL"]?.trim();
+  const fallbackResponse = createOfflineResponse(profile);
+  const endpoint = import.meta.env["VITE_API_URL"]?.trim() || RECOMMENDATION_API_URL;
 
-  if (!endpoint) return { plan: fallback, source: "demo" };
+  if (!endpoint) return { plan: fallback, source: "demo", response: fallbackResponse };
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), RECOMMENDATION_TIMEOUT_MS);
   try {
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        city: profile.city,
-        aqiLevel: AQI_DETAILS[profile.aqiLevel],
-        lifestyle: profile.lifestyle,
-      }),
+      body: JSON.stringify(createRecommendationRequest(profile)),
+      signal: controller.signal,
     });
 
-    if (!response.ok) return { plan: fallback, source: "demo" };
+    if (!response.ok) return { plan: fallback, source: "demo", response: fallbackResponse };
     const payload: unknown = await response.json();
-    if (!isRecommendationPlan(payload)) return { plan: fallback, source: "demo" };
-    return { plan: payload, source: "api" };
+    if (!isLiveAirQualityResponse(payload)) {
+      return { plan: fallback, source: "demo", response: fallbackResponse };
+    }
+    return { plan: createPlanFromResponse(payload), source: "api", response: payload };
   } catch {
-    return { plan: fallback, source: "demo" };
+    return { plan: fallback, source: "demo", response: fallbackResponse };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -173,27 +261,40 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isActionList(value: unknown): value is RecommendationAction[] {
+function isAirQualityMetric(value: unknown): value is AirQualityMetric {
+  return value === null || typeof value === "number" || typeof value === "string";
+}
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isSustainableAlternativeList(
+  value: unknown,
+): value is LiveAirQualityResponse["sustainableAlternatives"] {
   return (
     Array.isArray(value) &&
-    value.length > 0 &&
     value.every(
-      (action) =>
-        isRecord(action) &&
-        typeof action["id"] === "string" &&
-        typeof action["title"] === "string" &&
-        typeof action["detail"] === "string" &&
-        typeof action["impact"] === "string",
+      (alternative) =>
+        isRecord(alternative) &&
+        typeof alternative["swap"] === "string" &&
+        typeof alternative["impact"] === "string",
     )
   );
 }
 
-function isRecommendationPlan(value: unknown): value is RecommendationPlan {
+function isLiveAirQualityResponse(value: unknown): value is LiveAirQualityResponse {
   return (
     isRecord(value) &&
-    typeof value["summary"] === "string" &&
-    isActionList(value["indoor"]) &&
-    isActionList(value["routine"]) &&
-    isActionList(value["alternatives"])
+    typeof value["city"] === "string" &&
+    typeof value["aqiSeverity"] === "string" &&
+    isRecord(value["airQuality"]) &&
+    isAirQualityMetric(value["airQuality"]["usAqi"]) &&
+    isAirQualityMetric(value["airQuality"]["pm25"]) &&
+    isAirQualityMetric(value["airQuality"]["pm10"]) &&
+    isStringList(value["indoorHacks"]) &&
+    isStringList(value["lowEmissionRoutine"]) &&
+    isSustainableAlternativeList(value["sustainableAlternatives"]) &&
+    typeof value["source"] === "string"
   );
 }
