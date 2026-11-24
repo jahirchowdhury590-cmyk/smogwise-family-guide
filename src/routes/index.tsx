@@ -328,7 +328,16 @@ function Index() {
                 </Label>
                 <Select
                   value={profile.lifestyle.dailyOutdoorCommute}
-                  onValueChange={(dailyOutdoorCommute) => updateLifestyle({ dailyOutdoorCommute })}
+                  onValueChange={(dailyOutdoorCommute) => {
+                    if (
+                      dailyOutdoorCommute === "Under 15 min" ||
+                      dailyOutdoorCommute === "15–30 min" ||
+                      dailyOutdoorCommute === "30–60 min" ||
+                      dailyOutdoorCommute === "Over 60 min"
+                    ) {
+                      updateLifestyle({ dailyOutdoorCommute });
+                    }
+                  }}
                 >
                   <SelectTrigger id="commute" className="h-11 border-border bg-background/60">
                     <SelectValue placeholder="Choose commute time" />
@@ -348,7 +357,16 @@ function Index() {
                 </Label>
                 <Select
                   value={profile.lifestyle.ventilationType}
-                  onValueChange={(ventilationType) => updateLifestyle({ ventilationType })}
+                  onValueChange={(ventilationType) => {
+                    if (
+                      ventilationType === "Natural windows" ||
+                      ventilationType === "Exhaust fan" ||
+                      ventilationType === "Mixed" ||
+                      ventilationType === "Sealed or AC"
+                    ) {
+                      updateLifestyle({ ventilationType });
+                    }
+                  }}
                 >
                   <SelectTrigger id="ventilation" className="h-11 border-border bg-background/60">
                     <SelectValue placeholder="Choose ventilation" />

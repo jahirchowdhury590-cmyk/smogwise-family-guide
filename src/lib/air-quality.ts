@@ -145,7 +145,7 @@ export async function getRecommendationPlan(
   profile: AirProfile,
 ): Promise<{ plan: RecommendationPlan; source: "demo" | "api" }> {
   const fallback = createFallbackPlan(profile);
-  const endpoint = import.meta.env.VITE_API_URL?.trim();
+  const endpoint = import.meta.env["VITE_API_URL"]?.trim();
 
   if (!endpoint) return { plan: fallback, source: "demo" };
 
@@ -180,10 +180,10 @@ function isActionList(value: unknown): value is RecommendationAction[] {
     value.every(
       (action) =>
         isRecord(action) &&
-        typeof action.id === "string" &&
-        typeof action.title === "string" &&
-        typeof action.detail === "string" &&
-        typeof action.impact === "string",
+        typeof action["id"] === "string" &&
+        typeof action["title"] === "string" &&
+        typeof action["detail"] === "string" &&
+        typeof action["impact"] === "string",
     )
   );
 }
@@ -191,9 +191,9 @@ function isActionList(value: unknown): value is RecommendationAction[] {
 function isRecommendationPlan(value: unknown): value is RecommendationPlan {
   return (
     isRecord(value) &&
-    typeof value.summary === "string" &&
-    isActionList(value.indoor) &&
-    isActionList(value.routine) &&
-    isActionList(value.alternatives)
+    typeof value["summary"] === "string" &&
+    isActionList(value["indoor"]) &&
+    isActionList(value["routine"]) &&
+    isActionList(value["alternatives"])
   );
 }
