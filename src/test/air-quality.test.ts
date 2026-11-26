@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createRecommendationRequest,
+  getAdviceSourceLabel,
   getAqiLevelForValue,
   getRecommendationPlan,
   RECOMMENDATION_TIMEOUT_MS,
@@ -47,6 +48,16 @@ describe("AQI severity bands", () => {
 });
 
 describe("live recommendation API", () => {
+  it("labels live backend and source-indicated data as Live API", () => {
+    expect(getAdviceSourceLabel("api", "custom-backend-source")).toBe("Live API");
+    expect(getAdviceSourceLabel("demo", "Gemini 2.5 Flash")).toBe("Live API");
+    expect(getAdviceSourceLabel("demo", "Open-Meteo")).toBe("Live API");
+  });
+
+  it("labels a local fallback as Offline engine", () => {
+    expect(getAdviceSourceLabel("demo", "offline engine")).toBe("Offline engine");
+  });
+
   it("maps selected household settings to the requested API payload", () => {
     expect(createRecommendationRequest(testProfile)).toEqual({
       city: "Kolkata",
@@ -87,7 +98,7 @@ describe("live recommendation API", () => {
     });
   });
 
-  it("falls back to local recommendations after the 55-second request limit", async () => {
+  it("falls back to local recommendations after the 65-second request limit", async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn<typeof fetch>((_input, init) =>
       new Promise<Response>((_resolve, reject) => {
@@ -104,7 +115,7 @@ describe("live recommendation API", () => {
     await vi.advanceTimersByTimeAsync(RECOMMENDATION_TIMEOUT_MS);
     const result = await request;
 
-    expect(RECOMMENDATION_TIMEOUT_MS).toBe(55_000);
+    expect(RECOMMENDATION_TIMEOUT_MS).toBe(65_000);
     expect(result.source).toBe("demo");
     expect(result.response.source).toBe("offline engine");
     expect(result.response.airQuality).toEqual({ usAqi: null, pm25: null, pm10: null });

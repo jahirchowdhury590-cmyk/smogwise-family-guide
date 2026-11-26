@@ -69,13 +69,25 @@ export type RecommendationRequestPayload = {
 
 export const RECOMMENDATION_API_URL =
   "https://urban-air-quality-backend.onrender.com/api/recommendations";
-export const RECOMMENDATION_TIMEOUT_MS = 55_000;
+export const RECOMMENDATION_TIMEOUT_MS = 65_000;
 
 export function getAqiLevelForValue(value: number): AqiLevel {
   if (value <= 50) return "good";
   if (value <= 100) return "moderate";
   if (value <= 200) return "poor";
   return "severe";
+}
+
+export function getAdviceSourceLabel(
+  requestSource: "demo" | "api",
+  responseSource: string,
+): "Live API" | "Offline engine" {
+  const sourceName = responseSource.toLowerCase();
+  const indicatesLiveSource = ["live", "gemini", "open-meteo", "open meteo"].some((name) =>
+    sourceName.includes(name),
+  );
+
+  return requestSource === "api" || indicatesLiveSource ? "Live API" : "Offline engine";
 }
 
 export function createFallbackPlan(profile: AirProfile): RecommendationPlan {

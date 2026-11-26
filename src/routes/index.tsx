@@ -38,6 +38,7 @@ import {
   AQI_LEVELS,
   createFallbackPlan,
   createOfflineResponse,
+  getAdviceSourceLabel,
   getRecommendationPlan,
   type AirProfile,
   type AqiLevel,
@@ -125,6 +126,7 @@ function Index() {
   const [activeSection, setActiveSection] = useState<RecommendationSection>("indoor");
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
   const [isGenerating, setIsGenerating] = useState(false);
+  const [recommendationSource, setRecommendationSource] = useState<"demo" | "api">("demo");
   const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "error">("idle");
 
   const allActions = useMemo(
@@ -137,8 +139,7 @@ function Index() {
     AQI_LEVELS.find((level) => level.label.toLowerCase() === apiResponse.aqiSeverity.toLowerCase())
       ?.id ?? profile.aqiLevel;
   const ringOffset = CIRCUMFERENCE * (1 - METER_PROGRESS[responseAqiLevel]);
-  const adviceSource =
-    apiResponse.source === "gemini-2.5-flash" ? "Gemini AI" : "Offline engine";
+  const adviceSource = getAdviceSourceLabel(recommendationSource, apiResponse.source);
 
   const updateProfile = (updates: Partial<AirProfile>) => {
     setProfile((current) => ({ ...current, ...updates }));
@@ -181,6 +182,7 @@ function Index() {
       const result = await getRecommendationPlan(profile);
       setPlan(result.plan);
       setApiResponse(result.response);
+      setRecommendationSource(result.source);
       setCompleted({});
     } finally {
       setIsGenerating(false);
@@ -485,7 +487,7 @@ function Index() {
                     </div>
                   </dl>
                   <span className="source-pill">
-                    {apiResponse.source === "gemini-2.5-flash" ? (
+                    {adviceSource === "Live API" ? (
                       <Sparkles className="size-3" aria-hidden="true" />
                     ) : (
                       <Activity className="size-3" aria-hidden="true" />
@@ -502,7 +504,7 @@ function Index() {
                   <div className="flex flex-wrap items-center gap-2">
                   <p className="eyebrow">YOUR NEXT SMALL STEPS</p>
                     <span className="source-pill">
-                      {apiResponse.source === "gemini-2.5-flash" ? (
+                      {adviceSource === "Live API" ? (
                         <Sparkles className="size-3" aria-hidden="true" />
                       ) : (
                         <Activity className="size-3" aria-hidden="true" />
