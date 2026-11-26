@@ -12,3 +12,5 @@ Allow: /
 
 User-agent: *
 Allow: /
+
+Sitemap: https://smogwise-family-guide.lovable.app/sitemap.xml

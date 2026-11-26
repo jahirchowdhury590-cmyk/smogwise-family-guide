@@ -94,6 +94,7 @@ const METER_PROGRESS: Record<AqiLevel, number> = {
 };
 
 export const Route = createFileRoute("/")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "SmogShield AI — Urban Air Quality Assistant" },

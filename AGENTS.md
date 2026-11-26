@@ -30,3 +30,5 @@ use the editor.
 <!-- LOVABLE:END -->
 
 Keep recommendation generation in a browser-safe library that posts to the configured API endpoint and provides a deterministic local fallback, so the planner remains useful without a connected service.
+
+Generate the public sitemap from explicit route-level `staticData.sitemap` decisions in `src/lib/sitemap.ts` and `src/routes/sitemap[.]xml.ts`, so only discoverable pages are listed and the index stays aligned with routes.
