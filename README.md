@@ -45,5 +45,15 @@ Continue developing this project in the [Lovable editor](https://lovable.dev/pro
 ## Development
 
 Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## AWS Serverless Architecture (Winter Hacks 2026)
 
-``
+- **Region:** `ap-southeast-2`
+- **Frontend Hosting:** AWS Amplify (`main` branch)
+- **API Layer:** Amazon API Gateway (HTTP API) — `https://9vapf3aey0.execute-api.ap-southeast-2.amazonaws.com/default/smogshield-api-handler`
+- **Compute:** AWS Lambda (`smogshield-api-handler`, see `aws-lambda/index.mjs`)
+- **Database:** Amazon DynamoDB (`Smogshieldprofiles`)
+- **Alerts:** Amazon EventBridge & Amazon SNS (scheduled smog alerts)
+
+### Environment Variables
+- `VITE_API_URL`: `https://9vapf3aey0.execute-api.ap-southeast-2.amazonaws.com/default/smogshield-api-handler`
+-
