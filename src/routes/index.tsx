@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Activity,
@@ -33,6 +33,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  createSavedProfilePayload,
+  getOrCreateProfileUserId,
+  loadProfile,
+  restoreSavedProfile,
+  saveProfile,
+} from "@/lib/api";
 import {
   AQI_DETAILS,
   AQI_LEVELS,
@@ -128,6 +135,11 @@ function Index() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [recommendationSource, setRecommendationSource] = useState<"demo" | "api">("demo");
   const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "error">("idle");
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
+  const [profileLoadStatus, setProfileLoadStatus] = useState<"loading" | "loaded" | "empty" | "error">("loading");
+  const [profileSaveStatus, setProfileSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [profileMessage, setProfileMessage] = useState("");
+  const hasEditedProfile = useRef(false);
 
   const allActions = useMemo(
     () => [...plan.indoor, ...plan.routine, ...plan.alternatives],
@@ -141,13 +153,51 @@ function Index() {
   const ringOffset = CIRCUMFERENCE * (1 - METER_PROGRESS[responseAqiLevel]);
   const adviceSource = getAdviceSourceLabel(recommendationSource, apiResponse.source);
 
+  useEffect(() => {
+    let active = true;
+
+    const fetchSavedProfile = async () => {
+      try {
+        const userId = getOrCreateProfileUserId();
+        if (active) setProfileUserId(userId);
+        const result = await loadProfile(userId);
+        const restored = restoreSavedProfile(result.data, DEFAULT_PROFILE);
+        if (!active) return;
+        if (!restored) {
+          setProfileLoadStatus("empty");
+          return;
+        }
+        setProfileLoadStatus("loaded");
+        setProfileMessage(result.message || "Saved profile loaded.");
+        if (!hasEditedProfile.current) {
+          setProfile(restored.profile);
+          setCompleted(restored.checklist);
+          setPlan(restored.actionPlan ?? createFallbackPlan(restored.profile));
+          setApiResponse(createOfflineResponse(restored.profile));
+          setRecommendationSource("demo");
+        }
+      } catch (error) {
+        if (!active) return;
+        setProfileLoadStatus("error");
+        setProfileMessage(error instanceof Error ? error.message : "Could not load your saved profile.");
+      }
+    };
+
+    void fetchSavedProfile();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const updateProfile = (updates: Partial<AirProfile>) => {
+    hasEditedProfile.current = true;
     setProfile((current) => ({ ...current, ...updates }));
   };
 
   const updateLifestyle = (
     updates: Partial<AirProfile["lifestyle"]>,
   ) => {
+    hasEditedProfile.current = true;
     setProfile((current) => ({
       ...current,
       lifestyle: { ...current.lifestyle, ...updates },
@@ -155,6 +205,7 @@ function Index() {
   };
 
   const toggleMember = (member: SensitiveMember) => {
+    hasEditedProfile.current = true;
     setProfile((current) => {
       const currentMembers = current.lifestyle.sensitiveMembers;
       if (member === "None") {
@@ -186,6 +237,28 @@ function Index() {
       setCompleted({});
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const saveCurrentProfile = async () => {
+    setProfileSaveStatus("saving");
+    setProfileMessage("");
+    try {
+      const userId = profileUserId ?? getOrCreateProfileUserId();
+      setProfileUserId(userId);
+      const payload = createSavedProfilePayload(
+        userId,
+        profile,
+        apiResponse.airQuality.usAqi,
+        completed,
+        allActions.map((action) => action.id),
+      );
+      const result = await saveProfile(payload);
+      setProfileSaveStatus("saved");
+      setProfileMessage(result.message || "Your profile was saved successfully.");
+    } catch (error) {
+      setProfileSaveStatus("error");
+      setProfileMessage(error instanceof Error ? error.message : "Could not save your profile. Please try again.");
     }
   };
 
@@ -393,18 +466,44 @@ function Index() {
               </div>
             </div>
 
-            <Button
-              type="button"
-              onClick={generatePlan}
-              disabled={isGenerating}
-              className="h-12 w-full justify-center gap-2 rounded-md font-semibold"
-            >
-              <Sparkles className="size-4" aria-hidden="true" />
-                  {isGenerating ? "Fetching live AQI…" : "Build my air plan"}
-            </Button>
-            <p className="-mt-3 text-center text-[11px] text-muted-foreground">
-              Tailored to your household and daily routine
-            </p>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                onClick={generatePlan}
+                disabled={isGenerating}
+                className="h-12 w-full justify-center gap-2 rounded-md font-semibold"
+              >
+                <Sparkles className="size-4" aria-hidden="true" />
+                {isGenerating ? "Fetching live AQI…" : "Build my air plan"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={saveCurrentProfile}
+                disabled={profileSaveStatus === "saving"}
+                className="h-10 w-full justify-center gap-2 border-border bg-background/50"
+              >
+                {profileSaveStatus === "saving" ? (
+                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                ) : profileSaveStatus === "saved" ? (
+                  <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
+                ) : (
+                  <Check className="size-4" aria-hidden="true" />
+                )}
+                {profileSaveStatus === "saving"
+                  ? "Saving profile…"
+                  : profileSaveStatus === "saved"
+                    ? "Profile saved"
+                    : "Save profile"}
+              </Button>
+              <p
+                className={`min-h-4 text-center text-[11px] leading-4 ${profileSaveStatus === "error" || profileLoadStatus === "error" ? "text-destructive" : "text-muted-foreground"}`}
+                role="status"
+                aria-live="polite"
+              >
+                {profileMessage || (profileLoadStatus === "loading" ? "Checking for a saved profile…" : "Tailored to your household and daily routine")}
+              </p>
+            </div>
           </aside>
 
           <div className="min-w-0 space-y-6">

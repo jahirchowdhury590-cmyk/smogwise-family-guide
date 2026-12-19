@@ -100,7 +100,7 @@ export function restoreSavedProfile(data: unknown, current: AirProfile): Restore
   if (!isRecord(data)) return null;
   const savedProfile = isRecord(data["profile"]) ? data["profile"] : data;
   const city = savedProfile["city"];
-  const aqi = parseAqi(savedProfile["aqi"]);
+  const aqi = parseAqi(savedProfile["aqi"] ?? data["aqi"]);
   if (typeof city !== "string" || aqi === null) return null;
 
   const familyRisk = Array.isArray(savedProfile["familyRisk"])
@@ -109,7 +109,7 @@ export function restoreSavedProfile(data: unknown, current: AirProfile): Restore
   const sensitiveMembers = familyRisk
     .map(toSensitiveMember)
     .filter((member): member is SensitiveMember => member !== null);
-  const checklist = readChecklist(savedProfile["checklist"]);
+  const checklist = readChecklist(savedProfile["checklist"] ?? data["checklist"]);
   const actionPlan = normalizeActionPlan(data["actionPlan"] ?? savedProfile["actionPlan"]);
 
   return {
